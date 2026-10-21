@@ -1,0 +1,27 @@
+[project]
+name = "cs412-ml-cancer-outcomes"
+version = "0.1.0"
+description = "Cancer outcomes machine learning project for CS412"
+readme = "README.md"
+authors = [
+    { name = "hchoud26", email = "hchou26@uic.edu" }, { name = "uhuss" , email = "uhuss2@uic.edu"}, {name = "yumnahussain", email = "yhuss3@uic.edu"}
+]
+requires-python = ">=3.11"
+dependencies = [
+    "jupyter>=1.1.1",
+    "matplotlib>=3.11.2",
+    "pandas>=3.0.6",
+    "scikit-learn>=1.9.1",
+    "seaborn>=0.13.2",
+    "streamlit>=1.64.0",
+]
+
+[project.scripts]
+cs412-ml-cancer-outcomes = "cs412_ml_cancer_outcomes:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+package = false
