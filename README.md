@@ -132,3 +132,46 @@ source .venv/bin/activate
 - **Virtual Environments:** The `.venv/` folder contains local binaries and machine-specific cache files. It is strictly banned from source tracking via `.gitignore`.
 - **Lock Files:** You **MUST** commit both `pyproject.toml` and `uv.lock` changes to your branch.
 - **Patient & Training Datasets:** To respect privacy guidelines and repository size constraints, all `.csv`, `.xlsx`, and binary `.pkl` pipeline export files are excluded from tracking. Ensure your training data is stored safely inside your local directory structure without committing it.
+
+
+
+
+
+## Data Acquisition & Directory Setup
+
+To ensure data integrity and avoid committing large files to git, raw data files are kept in a local data/ directory that is excluded via .gitignore.
+
+1. Downloading the Dataset
+
+Visit the NCI Genomic Data Commons PanCanAtlas Publications Page.
+
+Scroll to the Supplemental Data section.
+
+Download the harmonized clinical outcome file:
+
+Filename: TCGA-CDR-SupplementalTableS1.xlsx
+
+Description: TCGA-Clinical Data Resource (CDR) Outcome (Liu et al., 2018)
+
+2. Directory Structure
+
+Create the following directory layout in your local repository root:
+
+.
+├── data/
+│   └── raw/
+│       └── TCGA-CDR-SupplementalTableS1.xlsx   <-- Place downloaded file here
+├── docs/
+│   └── background_and_motivation.md
+├── notebooks/
+│   └── 01_data_ingestion.ipynb
+├── .gitignore
+└── README.md
+
+
+3. Git Ignore Verification
+
+Ensure your local .gitignore file includes the data/ folder so raw datasets are not pushed to GitHub:
+
+# Ignore raw and processed data directories
+data/
