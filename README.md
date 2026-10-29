@@ -133,30 +133,27 @@ source .venv/bin/activate
 - **Lock Files:** You **MUST** commit both `pyproject.toml` and `uv.lock` changes to your branch.
 - **Patient & Training Datasets:** To respect privacy guidelines and repository size constraints, all `.csv`, `.xlsx`, and binary `.pkl` pipeline export files are excluded from tracking. Ensure your training data is stored safely inside your local directory structure without committing it.
 
+---
 
+## 📥 Data Acquisition & Directory Setup
 
+To ensure data integrity and avoid committing large files to git, raw data files are kept in a local `data/` directory that is excluded via `.gitignore`.
 
+### 1. Download the Dataset
 
-## Data Acquisition & Directory Setup
+1. Visit the [NCI Genomic Data Commons PanCanAtlas Publications Page](https://gdc.cancer.gov/about-data/publications/pancanatlas).
+2. Scroll to the **Supplemental Data** section.
+3. Download the harmonized clinical outcome file:
+   - **Filename:** `TCGA-CDR-SupplementalTableS1.xlsx`
+   - **Description:** TCGA-Clinical Data Resource (CDR) Outcome (Liu et al., 2018)
 
-To ensure data integrity and avoid committing large files to git, raw data files are kept in a local data/ directory that is excluded via .gitignore.
+---
 
-1. Downloading the Dataset
-
-Visit the NCI Genomic Data Commons PanCanAtlas Publications Page.
-
-Scroll to the Supplemental Data section.
-
-Download the harmonized clinical outcome file:
-
-Filename: TCGA-CDR-SupplementalTableS1.xlsx
-
-Description: TCGA-Clinical Data Resource (CDR) Outcome (Liu et al., 2018)
-
-2. Directory Structure
+### 2. Directory Structure
 
 Create the following directory layout in your local repository root:
 
+```text
 .
 ├── data/
 │   └── raw/
@@ -167,11 +164,15 @@ Create the following directory layout in your local repository root:
 │   └── 01_data_ingestion.ipynb
 ├── .gitignore
 └── README.md
+```
 
+---
 
-3. Git Ignore Verification
+### 3. Git Ignore Verification
 
-Ensure your local .gitignore file includes the data/ folder so raw datasets are not pushed to GitHub:
+Ensure your local `.gitignore` file includes the `data/` folder so raw datasets are not pushed to GitHub:
 
+```gitignore
 # Ignore raw and processed data directories
 data/
+```
