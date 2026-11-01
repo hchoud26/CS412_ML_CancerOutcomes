@@ -1,3 +1,4 @@
+import hashlib
 import warnings
 from pathlib import Path
 
@@ -12,39 +13,29 @@ TEST_SIZE = 0.2
 TAU_DAYS = 5 * 365  # Uno's C-index is evaluated up to 5 years of follow-up
 N_BOOTSTRAP = 1000
 
-SPLIT_PATH = Path("results/train_test_split.csv")
 RESULTS_PATH = Path("results/model_comparison.csv")
 
 
-def load_split(df: pd.DataFrame, split_path: str | Path = SPLIT_PATH) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
-    Returns (train_df, test_df) using the shared train/test split of patient barcodes.
-    The split is created once (stratified on event status) and saved, so every model
-    is trained and tested on exactly the same patients.
+    Returns (train_df, test_df) using the shared, seeded train/test split.
+
+    Every model must get its split from this function, called on the full cleaned dataset
+    (all patients, before dropping or filtering any rows), so all models are trained and
+    tested on exactly the same patients. Rows are sorted by patient barcode first, so the
+    split does not depend on row order. Compare the printed fingerprint across notebooks:
+    if it differs, the models were not tested on the same patients.
     """
-    path = Path(split_path)
-    if not path.exists():
-        train_ids, test_ids = train_test_split(
-            df["bcr_patient_barcode"], test_size=TEST_SIZE, stratify=df["event"], random_state=RANDOM_STATE
-        )
-        split = pd.concat([
-            pd.DataFrame({"bcr_patient_barcode": train_ids, "split": "train"}),
-            pd.DataFrame({"bcr_patient_barcode": test_ids, "split": "test"}),
-        ])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        split.sort_values("bcr_patient_barcode").to_csv(path, index=False)
-        print(f"Created new train/test split at {path}")
+    df = df.sort_values("bcr_patient_barcode").reset_index(drop=True)
+    # Fixed seed (RANDOM_STATE): do not change it, or results stop being comparable across models
+    train_df, test_df = train_test_split(
+        df, test_size=TEST_SIZE, stratify=df["event"], random_state=RANDOM_STATE
+    )
 
-    split = pd.read_csv(path).set_index("bcr_patient_barcode")["split"]
-    missing = set(df["bcr_patient_barcode"]) ^ set(split.index)
-    if missing:
-        raise ValueError(
-            f"{len(missing)} patients differ between the data and {path}. "
-            "If the cleaned dataset changed on purpose, delete the split file to regenerate it."
-        )
-
-    labels = df["bcr_patient_barcode"].map(split)
-    return df[labels == "train"], df[labels == "test"]
+    test_ids = ",".join(sorted(test_df["bcr_patient_barcode"]))
+    fingerprint = hashlib.sha256(test_ids.encode()).hexdigest()[:8]
+    print(f"Test set: {len(test_df)} patients, fingerprint {fingerprint}")
+    return train_df, test_df
 
 
 def get_cv_folds(n_splits: int = 5) -> KFold:
