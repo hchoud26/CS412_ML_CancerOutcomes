@@ -1,0 +1,189 @@
+\documentclass[sigconf,nonacm]{acmart}
+\settopmatter{printacmref=false}
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\pagestyle{plain}
+
+\usepackage{booktabs}
+\usepackage{graphicx}
+\setlength{\parskip}{3pt plus 1pt}
+
+\begin{document}
+
+\title{Machine Learning Survival Ensembles vs.\ Cox Proportional Hazards on TCGA Pan-Renal Cohorts: Intermediate Report}
+\subtitle{CS 412: Introduction to Machine Learning}
+
+\author{Haya Choudhary}
+\affiliation{\institution{University of Illinois Chicago}\country{}}
+\author{Ushnah Hussain}
+\affiliation{\institution{University of Illinois Chicago}\country{}}
+\author{Yumna Hussain}
+\affiliation{\institution{University of Illinois Chicago}\country{}}
+
+\begin{abstract}
+Accurate survival estimation after a cancer diagnosis supports treatment planning and clinical trial stratification. This project asks whether modern tree-based survival ensembles give a meaningful advantage over a regularized Cox proportional hazards model on three renal cancer cohorts from The Cancer Genome Atlas (KIRC, KIRP, KICH). This report describes the problem and data, presents the completed Elastic-Net Cox baseline (test Harrell's C-index 0.825, Uno's C-index 0.745), and outlines the remaining work on Random Survival Forests, XGBoost, calibration, and SHAP.
+\end{abstract}
+
+\maketitle
+
+%------------------------------------------------------------
+\section{Introduction and Problem Description}
+Estimating how long a patient is likely to survive, and how risk changes over time, directly informs decisions such as whether to pursue aggressive adjuvant therapy, how to balance treatment and control arms in a trial, and how to counsel patients. Survival data differ from ordinary regression or classification data because each patient has a follow-up time $T$ and an event indicator $E$ ($E=1$ if death was observed, $E=0$ if the patient was still alive or lost to follow-up). Patients with $E=0$ are \emph{right-censored}: dropping them biases estimates, and treating them as non-events ignores how long they were observed. Survival analysis handles this by modeling the hazard rate.
+
+The classical benchmark is the Cox proportional hazards (CPH) model~\cite{cox1972}, which models the hazard as
+\begin{equation}
+h(t \mid x) = h_0(t)\exp(\beta^\top x),
+\end{equation}
+where $h_0(t)$ is a shared baseline hazard and $\exp(\beta_j)$ is the hazard ratio of feature $j$. CPH is highly interpretable but assumes a linear log-hazard and proportional hazards over time. Tree ensembles such as Random Survival Forests (RSF)~\cite{ishwaran2008} and gradient-boosted trees with a Cox objective can capture non-linear effects and interactions, but they risk overfitting, often calibrate poorly, and are harder to interpret.
+
+\textbf{Goal.} We compare an Elastic-Net regularized CPH model against RSF and XGBoost (Cox objective) on three questions: (1) discrimination, measured by the concordance index (C-index); (2) calibration of absolute risk estimates over time; and (3) interpretability, using SHAP to see whether the ensembles find non-linear structure that the linear model misses.
+
+%------------------------------------------------------------
+\section{Data}
+We use the TCGA Clinical Data Resource (TCGA-CDR)~\cite{liu2018}, a harmonized clinical outcome table from the PanCanAtlas. We restrict it to the three renal cell carcinoma subtypes: kidney renal clear cell carcinoma (KIRC), papillary (KIRP), and chromophobe (KICH). The three subtypes differ greatly in size, with KICH by far the smallest, so subtype-level results will need cautious interpretation. After cleaning, the cohort has \textbf{939 patients and 233 observed deaths} (24.8\% events, so about three quarters of patients are censored).
+
+\textbf{Outcome.} Overall survival time in days and the vital-status event indicator.
+
+\textbf{Features.} Cancer subtype, age at initial pathologic diagnosis, gender, and AJCC pathologic tumor stage. Stage is grouped into Stage I--IV; unknown or discrepant stage labels are kept as their own \texttt{Unknown} category rather than dropped (Table~\ref{tab:stage}). The two missing ages are filled with the training-set median.
+
+\begin{table}[h]
+\caption{AJCC pathologic stage distribution in the cohort.}
+\label{tab:stage}
+\begin{tabular}{lr}
+\toprule
+Stage & Patients \\
+\midrule
+Stage I & 494 \\
+Stage II & 111 \\
+Stage III & 196 \\
+Stage IV & 105 \\
+Unknown & 33 \\
+\midrule
+Total & 939 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Split.} We hold out an 80/20 train/test split, stratified by the event indicator so both sets keep the same death rate: 751 training patients (186 deaths, 24.8\%) and 188 test patients (47 deaths, 25.0\%). The split uses a fixed random seed (42) and is applied to patients sorted by barcode, so it does not depend on row order. All tuning uses the training set only.
+
+%------------------------------------------------------------
+\section{Progress So Far}
+\subsection{Data ingestion}
+\texttt{utils/cleaning/injest\_renal\_data.py} reads the \texttt{TCGA-CDR} sheet of the master spreadsheet, keeps the KIRC, KIRP, and KICH rows, and renames the overall-survival columns to \texttt{time} (days) and \texttt{event} (1 = death, 0 = censored). It keeps the barcode, subtype, age, gender, and AJCC stage columns, drops any patient with a missing or invalid survival time or event status, and writes the result to \texttt{data/processed/pan\_renal\_survival\_clean.csv}. The environment is managed with \texttt{uv} (Python 3.11) so all group members run identical dependencies.
+
+\subsection{Shared evaluation protocol}
+To make the model comparison fair, \texttt{utils/evaluation/c\_index.py} fixes everything that should not differ between models. Every model gets its train/test split from one function (seed 42, stratified by event) and prints a fingerprint of the test patient IDs, so we can confirm all notebooks were tested on exactly the same patients. Tuning uses the same shuffled 5-fold cross-validation on the training set. Each model is scored with Harrell's C-index and Uno's inverse-probability-of-censoring-weighted C-index, each with a 95\% bootstrap confidence interval (1000 resamples of the test set). Results are written to \texttt{results/model\_comparison.csv}, one row per model.
+
+\subsection{Elastic-Net Cox baseline}
+We fit a Cox model with an elastic-net penalty, a mix of L1 and L2 that shrinks unhelpful coefficients toward zero and stays stable when features are correlated. Categorical features are one-hot encoded and all features are standardized, so hazard ratios are per one standard deviation. The mixing parameter $l_1$-ratio and penalty strength $\alpha$ were chosen by 5-fold cross-validation on the training set, giving $l_1\mbox{-ratio}=0.9$ and $\alpha=0.0249$.
+
+Concretely, the coefficients minimize the penalized negative log partial likelihood
+\begin{equation}
+\hat\beta=\arg\min_{\beta}\; -\frac{1}{n}\,\ell(\beta)+\alpha\Big(\rho\,\lVert\beta\rVert_1+\tfrac{1-\rho}{2}\lVert\beta\rVert_2^2\Big),
+\end{equation}
+where $\ell(\beta)$ is the Cox partial log-likelihood, $\alpha$ is the penalty strength, and $\rho$ is the $l_1$-ratio. A larger $\alpha$ shrinks more coefficients to exactly zero, which is why the baseline keeps only 4 of the 8 encoded features.
+
+\subsection{Evaluation metrics}
+We score every model with the concordance index, the probability that the model ranks two comparable patients in the right order. For risk scores $\hat r$, Harrell's C-index is
+\begin{equation}
+C = \frac{\sum_{i,j}\mathbf{1}[T_i<T_j]\,E_i\,\mathbf{1}[\hat r_i>\hat r_j]}{\sum_{i,j}\mathbf{1}[T_i<T_j]\,E_i},
+\end{equation}
+where a pair $(i,j)$ is comparable when patient $i$ died before patient $j$'s last observation. A value of 0.5 means random ranking and 1 means perfect ranking. Harrell's C depends on the censoring pattern of the sample. Uno's C-index reweights comparable pairs by the inverse probability of being uncensored and only uses follow-up up to a truncation time $\tau$, which makes it less sensitive to censoring. Neither metric measures calibration, which is why we also plan calibration curves.
+
+\section{Results}
+Table~\ref{tab:cindex} summarizes baseline discrimination. Cross-validated C-index on the training set is 0.785. On the held-out test set Harrell's C-index is 0.825 and Uno's C-index is 0.745 (truncation time $\tau = 5925$ days). Uno's estimator uses inverse-probability-of-censoring weights, so it is less sensitive to the heavy censoring in this cohort than Harrell's. The gap between the two, together with only 47 test events, suggests the test-set numbers are noisy. The shared evaluation helper already produces bootstrap confidence intervals, so the final comparison will report them for every model.
+
+\begin{table}[h]
+\caption{Elastic-Net Cox baseline performance.}
+\label{tab:cindex}
+\begin{tabular}{lc}
+\toprule
+Metric & C-index \\
+\midrule
+5-fold CV (train) & 0.785 \\
+Test, Harrell's & 0.825 \\
+Test, Uno's ($\tau=5925$ d) & 0.745 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The penalty kept 4 of the 8 encoded features (Table~\ref{tab:hr} and Figure~\ref{fig:hr}). Stage IV carries the largest hazard ratio (1.73), followed by Stage III (1.41), age at diagnosis (1.35), and KIRC subtype (1.10). Gender, KIRP subtype, Stage II, and the Unknown stage indicator were shrunk to zero. Figure~\ref{fig:path} shows the coefficient path: Stage IV, Stage III, and age persist longest as the penalty grows, while subtype and gender drop out early.
+
+\begin{table}[h]
+\caption{Non-zero Elastic-Net Cox coefficients (hazard ratios per 1 SD of each standardized feature).}
+\label{tab:hr}
+\begin{tabular}{lcc}
+\toprule
+Feature & Coef. & Hazard ratio \\
+\midrule
+Stage IV & 0.546 & 1.726 \\
+Stage III & 0.342 & 1.408 \\
+Age at diagnosis & 0.299 & 1.349 \\
+Type KIRC & 0.097 & 1.102 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth,alt={Bar chart of hazard ratios for the four features kept by the Elastic-Net Cox model}]{figures/hazard_ratios.png}
+\caption{Hazard ratios (per 1 SD) for the four features kept by the Elastic-Net penalty. The dashed line at 1.0 marks no effect on risk.}
+\label{fig:hr}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\columnwidth,alt={Elastic-Net coefficient paths versus penalty strength}]{figures/coef_path.png}
+\caption{Elastic-Net coefficient path ($l_1$-ratio $=0.9$). The dashed line marks the chosen $\alpha = 0.025$.}
+\label{fig:path}
+\end{figure}
+
+\subsection{Observations and limitations}
+Tumor stage dominates the baseline: the Stage IV and Stage III coefficients are the largest, followed by age at diagnosis, which is consistent with advanced stage and older age being linked to higher risk. The baseline also has clear limits. The features are only subtype, age, gender, and stage, with no genomic or treatment information. The \texttt{Unknown} stage group has only 33 patients, so its coefficient is unreliable. The KICH cohort is small. The proportional hazards assumption has not been checked yet. All results come from a single train/test split with only 47 test events.
+
+%------------------------------------------------------------
+\section{Remaining Work}
+Table~\ref{tab:status} summarizes where each part of the project stands, and the list below describes what is left.
+
+\begin{table}[h]
+\caption{Project status.}
+\label{tab:status}
+\begin{tabular}{ll}
+\toprule
+Task & Status \\
+\midrule
+Data ingestion and cleaning & Done \\
+Shared split and evaluation helper & Done \\
+Elastic-Net Cox baseline & Done \\
+Random Survival Forest & Planned \\
+XGBoost (Cox objective) & Planned \\
+Calibration curves & Planned \\
+SHAP analysis & Planned \\
+Final presentation and report & Planned \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item \textbf{Tree ensembles.} Train Random Survival Forest and XGBoost (Cox objective) on the same train/test split, tuning hyperparameters with the same 5-fold CV procedure.
+\item \textbf{Fair comparison.} Score all three models through the shared evaluation helper and report Harrell's and Uno's C-index with 95\% bootstrap confidence intervals, since a single 47-event test set is noisy. The baseline will be re-scored through the same helper so its row in the comparison table uses identical settings.
+\item \textbf{Calibration.} Plot calibration curves at fixed horizons to check whether the ensembles give reliable absolute risk estimates, not just good rankings.
+\item \textbf{Interpretability.} Apply SHAP to the tree models and compare feature attributions with the Cox hazard ratios, looking for non-linear effects or interactions between age, stage, and subtype.
+\item \textbf{Extensions if time allows.} Per-subtype performance (KICH is small), and a check of the proportional hazards assumption for the Cox baseline.
+\item \textbf{Deliverables.} Final presentation (mid-November) and final report (December 1).
+\end{itemize}
+
+%------------------------------------------------------------
+\begin{thebibliography}{9}
+
+\bibitem{cox1972}
+D.~R. Cox. 1972. Regression models and life-tables. \emph{Journal of the Royal Statistical Society: Series B (Methodological)} 34, 2 (1972), 187--202.
+
+\bibitem{ishwaran2008}
+H.~Ishwaran, U.~B. Kogalur, E.~H. Blackstone, and M.~S. Lauer. 2008. Random survival forests. \emph{The Annals of Applied Statistics} 2, 3 (2008), 841--860.
+
+\bibitem{liu2018}
+J.~Liu, T.~Lichtenberg, K.~A. Hoadley, L.~M. Poisson, A.~J. Lazar, A.~D. Cherniack, A.~J. Kovatich, C.~C. Benz, D.~A. Levine, A.~V. Lee, B.~A. Ozenberger, I.~Shmulevich, and J.~N. Weinstein. 2018. An integrated TCGA clinical data resource to drive high-quality survival outcome analytics. \emph{Cell} 173, 2 (2018), 400--416.e11. https://doi.org/10.1016/j.cell.2018.02.052
+
+\end{thebibliography}
+
+\end{document}
