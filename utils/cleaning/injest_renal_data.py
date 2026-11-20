@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -15,14 +15,16 @@ RENAL_SUBTYPES = ["KIRC", "KIRP", "KICH"]
 
 
 def get_feature_columns(df: pd.DataFrame) -> list[str]:
-    """Returns predictor columns excluding patient ID and survival target columns."""
-    return [c for c in df.columns if c not in [ID_COL, *TARGET_COLS]]
+    """Returns predictor columns excluding patient ID, fold helper, and survival targets."""
+    excluded = {ID_COL, "fold", *TARGET_COLS}
+    return [c for c in df.columns if c not in excluded]
 
 
 def build_preprocessor(feature_cols: list[str] | None = None) -> ColumnTransformer:
     """
-    Builds a preprocessor that scales numeric age and one-hot encodes categoricals.
-    Fit strictly on training folds / df_train to prevent data leakage.
+    Builds a leak-free preprocessor that imputes missing age via median, scales
+    age, and imputes/one-hot encodes categorical predictors. Fit strictly on
+    each training fold or on df_train.
     """
     cols = set(feature_cols) if feature_cols is not None else {AGE_COL, *CAT_COLS}
     age_present = [AGE_COL] if AGE_COL in cols else []
@@ -30,7 +32,13 @@ def build_preprocessor(feature_cols: list[str] | None = None) -> ColumnTransform
 
     transformers = []
     if age_present:
-        transformers.append(("age", StandardScaler(), age_present))
+        age_pipe = Pipeline(
+            steps=[
+                ("imputer", SimpleImputer(strategy="median")),
+                ("scaler", StandardScaler()),
+            ]
+        )
+        transformers.append(("age", age_pipe, age_present))
 
     if cat_present:
         cat_pipe = Pipeline(
@@ -54,6 +62,21 @@ def make_survival_target(df: pd.DataFrame) -> np.ndarray:
     )
 
 
+def get_stratified_cv_folds(
+    df_train: pd.DataFrame,
+    n_splits: int = 5,
+    random_state: int = 42,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """
+    Generates deterministic (train_idx, val_idx) index pairs stratified by
+    composite (type, event) across df_train. Calling this with identical
+    arguments yields the exact same folds in every model script.
+    """
+    strata = df_train["type"].astype(str) + "_" + df_train["event"].astype(str)
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    return list(skf.split(df_train, strata))
+
+
 def load_and_preprocess_renal_data(
     file_path: str | Path,
     test_size: float = 0.2,
@@ -61,9 +84,9 @@ def load_and_preprocess_renal_data(
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
     Loads TCGA-CDR master Excel sheet, filters for pan-renal subtypes
-    (KIRC, KIRP, KICH), drops rows with missing survival targets or age,
-    validates event status and composite strata counts, and performs a
-    reproducible stratified 80/20 train/test split.
+    (KIRC, KIRP, KICH), drops rows with missing survival endpoints while keeping
+    missing ages for model-side median imputation, validates event labels and
+    composite strata counts, and performs a single stratified 80/20 split.
     """
     path = Path(file_path)
     if not path.exists():
@@ -107,10 +130,9 @@ def load_and_preprocess_renal_data(
     available_cols = [col for col in ordered_cols if col in df_renal.columns]
     df_clean = df_renal[available_cols].copy()
 
-    # Drop rows with missing survival targets or missing age
+    # Drop only rows where survival time or event status is missing/invalid
     initial_len = len(df_clean)
-    required_non_null = list(TARGET_COLS) + ([AGE_COL] if AGE_COL in df_clean.columns else [])
-    df_clean = df_clean.dropna(subset=required_non_null)
+    df_clean = df_clean.dropna(subset=TARGET_COLS)
 
     # Guardrail 1: Validate binary event values before casting to int
     valid_events = set(df_clean["event"].unique())
@@ -118,9 +140,11 @@ def load_and_preprocess_renal_data(
         raise ValueError(f"Unexpected event values found: {valid_events}. Expected only 0/1.")
     df_clean["event"] = df_clean["event"].astype(int)
 
+    missing_age_count = int(df_clean[AGE_COL].isna().sum()) if AGE_COL in df_clean.columns else 0
     print(
         f"Cleaned dataset: Retained {len(df_clean)} patients "
-        f"(dropped {initial_len - len(df_clean)} rows with missing survival targets or age)."
+        f"(dropped {initial_len - len(df_clean)} missing/invalid survival entries; "
+        f"{missing_age_count} rows keep missing age for model-side median imputation)."
     )
 
     # Guardrail 2: Verify every (type, event) stratum has at least 2 samples
@@ -132,7 +156,7 @@ def load_and_preprocess_renal_data(
             "One or more (type, event) strata have fewer than 2 samples for stratified splitting."
         )
 
-    # Create composite stratum label for stratified train/test split
+    # Single stratified 80/20 split on composite (type, event)
     strata = df_clean["type"].astype(str) + "_" + df_clean["event"].astype(str)
     df_train, df_test = train_test_split(
         df_clean,
@@ -140,6 +164,8 @@ def load_and_preprocess_renal_data(
         random_state=random_state,
         stratify=strata,
     )
+    df_train = df_train.reset_index(drop=True)
+    df_test = df_test.reset_index(drop=True)
 
     print(f"\nStratified Split Complete (seed={random_state}):")
     print(f" - Train set: {len(df_train)} samples ({len(df_train)/len(df_clean):.1%})")
