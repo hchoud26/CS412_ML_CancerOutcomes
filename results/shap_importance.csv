@@ -1,0 +1,7 @@
+,mean |SHAP| (log risk),mean |SHAP| (log risk),mean |SHAP| (log risk),mean |SHAP| (log risk),share of total,share of total,share of total,share of total
+model,Elastic-net Cox,Random Survival Forest,XGBoost (Cox),Transformer (Cox),Elastic-net Cox,Random Survival Forest,XGBoost (Cox),Transformer (Cox)
+feature,,,,,,,,
+AJCC stage,0.468,0.78,0.616,0.706,0.646,0.539,0.537,0.58
+Age at diagnosis,0.178,0.403,0.321,0.34,0.246,0.279,0.279,0.279
+Cancer subtype,0.078,0.219,0.189,0.124,0.108,0.152,0.165,0.102
+Gender,0.0,0.044,0.022,0.048,0.0,0.03,0.02,0.039

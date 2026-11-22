@@ -1,7 +1,9 @@
 import hashlib
+import re
 import warnings
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import KFold, train_test_split
@@ -15,6 +17,7 @@ N_BOOTSTRAP = 1000
 
 RESULTS_PATH = Path("results/model_comparison.csv")
 RISK_SCORES_PATH = Path("results/test_risk_scores.csv")
+MODELS_DIR = Path("results/models")
 
 
 def load_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -157,3 +160,26 @@ def save_risk_scores(
     table.to_csv(path, index=False)
     print(f"Saved {model_name} test risk scores to {path}")
     return table
+
+
+def _model_path(model_name: str, models_dir: str | Path) -> Path:
+    slug = re.sub(r"[^a-z0-9]+", "_", model_name.lower()).strip("_")
+    return Path(models_dir) / f"{slug}.joblib"
+
+
+def save_model(model_name: str, model, models_dir: str | Path = MODELS_DIR) -> Path:
+    """
+    Saves a fitted model so shap_analysis.ipynb can explain the exact model behind the
+    reported C-index instead of refitting it (XGBoost and the transformer can differ
+    slightly between machines).
+    """
+    path = _model_path(model_name, models_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, path, compress=3)
+    print(f"Saved {model_name} model to {path}")
+    return path
+
+
+def load_model(model_name: str, models_dir: str | Path = MODELS_DIR):
+    """Loads a model saved by save_model in Notebook.ipynb."""
+    return joblib.load(_model_path(model_name, models_dir))
