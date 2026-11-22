@@ -1,4 +1,5 @@
 model,harrell_c,harrell_ci_low,harrell_ci_high,uno_c,uno_ci_low,uno_ci_high,tau_days,n_test,n_test_events,n_bootstrap
 Elastic-net Cox,0.8554,0.7981,0.904,0.8194,0.7547,0.885,1825,188,47,1000
 Random Survival Forest,0.8493,0.7986,0.8943,0.8089,0.7407,0.878,1825,188,47,1000
-XGBoost (Cox),0.8505,0.7988,0.8954,0.8136,0.7462,0.8819,1825,188,47,1000
+XGBoost (Cox),0.8502,0.796,0.897,0.8127,0.7451,0.8814,1825,188,47,1000
+Transformer (Cox),0.8341,0.7726,0.889,0.7849,0.7068,0.8639,1825,188,47,1000

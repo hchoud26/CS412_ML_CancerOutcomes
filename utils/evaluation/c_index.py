@@ -108,7 +108,13 @@ def save_results(result: dict, results_path: str | Path = RESULTS_PATH) -> pd.Da
     row = pd.DataFrame([result])
     if path.exists():
         table = pd.read_csv(path)
-        table = pd.concat([table[table["model"] != result["model"]], row], ignore_index=True)
+        if result["model"] in table["model"].values:
+            # Replace the row in place so the table keeps its order between re-runs
+            table = table.set_index("model")
+            table.loc[result["model"]] = row.set_index("model").iloc[0]
+            table = table.reset_index()
+        else:
+            table = pd.concat([table, row], ignore_index=True)
     else:
         table = row
     path.parent.mkdir(parents=True, exist_ok=True)
