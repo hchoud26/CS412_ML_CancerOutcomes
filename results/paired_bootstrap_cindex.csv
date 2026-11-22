@@ -1,0 +1,7 @@
+metric,model,baseline_c,model_c,diff,ci_low,ci_high,p_boot,p_holm,ci_includes_0,n_bootstrap,tau_days
+Harrell,Random Survival Forest,0.8554,0.8493,0.0061,-0.0129,0.0235,0.534,1.0,True,1000,1825
+Harrell,XGBoost (Cox),0.8554,0.8471,0.0083,-0.0139,0.0281,0.482,1.0,True,1000,1825
+Harrell,Transformer (Cox),0.8554,0.847,0.0084,-0.0097,0.0279,0.372,1.0,True,1000,1825
+Uno,Random Survival Forest,0.8194,0.8089,0.0105,-0.0114,0.034,0.384,0.768,True,1000,1825
+Uno,XGBoost (Cox),0.8194,0.8085,0.0109,-0.0147,0.0326,0.394,0.768,True,1000,1825
+Uno,Transformer (Cox),0.8194,0.803,0.0164,-0.0095,0.0444,0.254,0.762,True,1000,1825

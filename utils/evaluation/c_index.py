@@ -14,6 +14,7 @@ TAU_DAYS = 5 * 365  # Uno's C-index is evaluated up to 5 years of follow-up
 N_BOOTSTRAP = 1000
 
 RESULTS_PATH = Path("results/model_comparison.csv")
+RISK_SCORES_PATH = Path("results/test_risk_scores.csv")
 
 
 def load_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -120,4 +121,39 @@ def save_results(result: dict, results_path: str | Path = RESULTS_PATH) -> pd.Da
     path.parent.mkdir(parents=True, exist_ok=True)
     table.round(4).to_csv(path, index=False)
     print(f"Saved {result['model']} results to {path}")
+    return table
+
+
+def save_risk_scores(
+    model_name: str,
+    risk_scores,
+    test_df: pd.DataFrame,
+    risk_scores_path: str | Path = RISK_SCORES_PATH,
+) -> pd.DataFrame:
+    """
+    Adds or replaces this model's column of test-set risk scores (one row per test patient,
+    keyed by bcr_patient_barcode) and returns the table.
+
+    model_significance.ipynb reads this file for the paired bootstrap, so every model's scores
+    must come from the same run of Notebook.ipynb on one machine. If the saved file holds a
+    different set of test patients, it is replaced instead of mixed.
+    """
+    path = Path(risk_scores_path)
+    risk_scores = np.asarray(risk_scores, dtype=float).ravel()
+    barcodes = test_df["bcr_patient_barcode"].to_numpy()
+    if len(risk_scores) != len(barcodes):
+        raise ValueError(f"{model_name}: {len(risk_scores)} risk scores for {len(barcodes)} test patients")
+
+    table = pd.DataFrame({"bcr_patient_barcode": barcodes})
+    if path.exists():
+        saved = pd.read_csv(path)
+        if saved["bcr_patient_barcode"].tolist() == barcodes.tolist():
+            table = saved
+        else:
+            warnings.warn(f"{path} holds a different test set; starting a new file.")
+    table[model_name] = risk_scores
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(path, index=False)
+    print(f"Saved {model_name} test risk scores to {path}")
     return table
