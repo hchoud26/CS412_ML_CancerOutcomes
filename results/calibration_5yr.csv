@@ -1,0 +1,5 @@
+model,mean_pred_5yr,abs_cal_error,brier_5yr
+Elastic-net Cox,0.731,0.101,0.154
+Random Survival Forest,0.74,0.071,0.147
+XGBoost (Cox),0.733,0.056,0.146
+Transformer (Cox),0.749,0.06,0.151
