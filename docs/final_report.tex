@@ -23,22 +23,22 @@
 \affiliation{\institution{University of Illinois Chicago}\country{}}
 
 \begin{abstract}
-Accurate survival estimation after a cancer diagnosis supports treatment planning and clinical trial stratification. We ask whether flexible machine learning survival models give a meaningful advantage over a regularized Cox proportional hazards model on three renal cancer cohorts from The Cancer Genome Atlas (KIRC, KIRP, KICH; 939 patients, 233 deaths). We compare an Elastic-Net Cox baseline against a Random Survival Forest, XGBoost with a Cox objective, and an FT-Transformer trained with the Cox partial likelihood, all on the same seeded train/test split and evaluated with the same code. On the held-out test set (188 patients, 47 deaths), all four models discriminate well and almost identically: Harrell's C-index ranges from 0.847 to 0.855 and Uno's from 0.803 to 0.819, with Cox highest on both. A paired bootstrap of the C-index difference finds no model significantly different from Cox (all six 95\% confidence intervals include 0; Holm-adjusted $p \ge 0.76$). The models are similarly calibrated at 5 years (Brier score 0.146--0.154), and all of them overestimate survival slightly. Exact SHAP values show that every model relies on the same features in the same direction: tumor stage first, then age. On these clinical features, the simple and interpretable Cox model matches the more complex models.
+Accurate survival estimation after a cancer diagnosis allows for the support of treatment planning and clinical trial stratification. We ask whether flexible machine learning survival models give a meaningful advantage over a regularized Cox proportional hazards model on three renal cancer cohorts from The Cancer Genome Atlas (KIRC, KIRP, KICH; 939 patients, 233 deaths). In order to do this we compare an Elastic-Net Cox baseline against a Random Survival Forest, XGBoost with a Cox objective, and an FT-Transformer trained with the Cox partial likelihood, all on the same seeded train/test split and evaluated with the same code. On the held-out test set (188 patients, 47 deaths), all four models discriminate well and almost identically: Harrell's C-index ranges from 0.847 to 0.855 and Uno's from 0.803 to 0.819, with Cox having the highest values on both. A paired bootstrap of the C-index difference finds no model significantly different from Cox (all six 95\% confidence intervals include 0; Holm-adjusted $p \ge 0.76$). The models are similarly calibrated at 5 years (Brier score 0.146--0.154), and all of them overestimate survival slightly. Exact SHAP values show that every model relies on the same features in the same direction: tumor stage first, then age. On these clinical features, the simple and interpretable Cox model matches the more complex models.
 
-\smallskip\noindent\textbf{Code and data:} \url{\repourl}
+\smallskip\noindent\textbf{Code and instructions for the raw data setup:} \url{\repourl}
 \end{abstract}
 
 \maketitle
 
 %------------------------------------------------------------
 \section{Introduction}
-Estimating how long a patient is likely to survive, and how risk changes over time, directly informs decisions such as whether to pursue aggressive adjuvant therapy, how to balance treatment and control arms in a trial, and how to counsel patients. Survival data differ from ordinary regression or classification data because each patient has a follow-up time $T$ and an event indicator $E$ ($E=1$ if death was observed, $E=0$ if the patient was still alive or lost to follow-up). Patients with $E=0$ are \emph{right-censored}: dropping them biases estimates, and treating them as non-events ignores how long they were observed. Survival analysis handles this by modeling the hazard rate~\cite{kalbfleisch2002}.
+Estimating how long a patient is likely to survive, and how risk changes over time, directly informs decisions for healthcare providers such as whether to pursue aggressive adjuvant therapy, how to balance treatment and control arms in a trial, and how to prepare patients for the given outcomes. Survival data differ from ordinary regression or classification data because each patient has a follow-up duration $T$ and an event indicator $E$ ($E=1$ if death was observed, $E=0$ if the patient was still alive when observation ended or was lost to follow-up). Patients with $E=0$ are \emph{right-censored}: dropping these censored patients biases estimates, and treating them as non-events ignores how long they were observed. Survival analysis addresses this by modeling the hazard rate, the instantaneous probability of death at time $t$, conditional on survival to that time~\cite{cox1972}.
 
 The classical benchmark is the Cox proportional hazards (CPH) model~\cite{cox1972}, which models the hazard as
 \begin{equation}
 h(t \mid x) = h_0(t)\exp(\beta^\top x),
 \end{equation}
-where $h_0(t)$ is a shared baseline hazard and $\exp(\beta_j)$ is the hazard ratio of feature $j$. CPH is highly interpretable but assumes a linear log-hazard and proportional hazards over time. Tree ensembles such as Random Survival Forests (RSF)~\cite{ishwaran2008} and gradient-boosted trees with a Cox objective~\cite{chen2016}, and neural networks trained with the Cox likelihood~\cite{katzman2018,gorishniy2021}, can capture non-linear effects and interactions, but they risk overfitting~\cite{hastie2009}, may produce poorly calibrated probabilities~\cite{niculescu2005}, and are harder to interpret~\cite{rudin2019}.
+where $h_0(t)$ is a shared baseline hazard and $\exp(\beta_j)$ is the hazard ratio of feature $j$. CPH is interpretable but assumes a linear log-hazard and proportional hazards over time. Tree ensembles such as Random Survival Forests (RSF)~\cite{ishwaran2008} and gradient-boosted trees with a Cox objective, and neural networks trained with the Cox likelihood, can capture non-linear effects and interactions, but they risk overfitting, may produce poorly calibrated probabilities, and are harder to interpret.
 
 \textbf{Goal.} We compare an Elastic-Net regularized CPH model against three flexible models (RSF, XGBoost with a Cox objective, and an FT-Transformer) on three questions:
 \begin{enumerate}
@@ -47,11 +47,11 @@ where $h_0(t)$ is a shared baseline hazard and $\exp(\beta_j)$ is the hazard rat
 \item \textbf{Interpretability:} do the flexible models rely on different features, or find non-linear structure that the linear model misses? We answer this with SHAP~\cite{lundberg2017}.
 \end{enumerate}
 
-\textbf{Summary of findings.} All four models reach a test C-index of about 0.85, and none is significantly different from Cox. All four are reasonably and similarly calibrated, with a mild optimistic bias. All four learned the same clinical pattern: advanced stage and older age drive risk. With only four clinical features, the extra flexibility of the machine learning models found no additional signal.
+\textbf{Summary of findings.} All four models reach a test C-index of about 0.85, and none are significantly different from Cox. All four are reasonably and similarly calibrated, with a mild optimistic bias. All four learned the same clinical pattern: advanced stage and older age drive risk. With only four clinical features, the extra flexibility of the machine learning models found no additional signal.
 
 %------------------------------------------------------------
 \section{Data}
-We use the TCGA Clinical Data Resource (TCGA-CDR)~\cite{liu2018}, a harmonized clinical outcome table from the PanCanAtlas. We restrict it to the three renal cell carcinoma subtypes: kidney renal clear cell carcinoma (KIRC), papillary (KIRP), and chromophobe (KICH). The restricted table has 941 patients (Table~\ref{tab:subtype}). The three subtypes differ greatly in size, so subtype-level results need cautious interpretation. We drop 2 patients with a missing or invalid survival time or event status, leaving \textbf{939 patients, of whom 233 died (24.8\%) and 706 are right-censored}.
+We use the TCGA Clinical Data Resource (TCGA-CDR)~\cite{liu2018}, a harmonized clinical outcome table from the PanCanAtlas. We restrict it to the three renal cell carcinoma subtypes: kidney renal clear cell carcinoma (KIRC), papillary (KIRP), and chromophobe (KICH). The restricted table has 941 patients (Table~\ref{tab:subtype}). The three subtypes differ greatly in size, so subtype-level results need cautious interpretation. We drop 2 patients with a missing or invalid survival time or event status, leaving \textbf{939 patients, of whom 233 died (24.8\%)}.
 
 \begin{table}[h]
 \caption{Patients per subtype in the restricted TCGA-CDR table, before dropping 2 patients with missing survival data.}
@@ -118,11 +118,11 @@ where $R(T_i) = \{j : T_j \ge T_i\}$ is the risk set, the patients still under o
 where $\alpha$ is the penalty strength and $\rho$ is the $l_1$-ratio. We search $\rho \in \{0.1, 0.5, 0.9\}$ crossed with a data-driven path of $\alpha$ values, scored by CV C-index. The best setting was $\rho = 0.9$ and $\alpha = 0.031$ (CV C-index 0.776).
 
 \subsection{Random Survival Forest}
-A Random Survival Forest~\cite{ishwaran2008} grows $B$ survival trees, each on a bootstrap sample of the training patients. At each node it tries a random subset of features and thresholds and picks the split that maximizes the log-rank statistic~\cite{mantel1966}, which measures how different the survival of the two child nodes is:
+A Random Survival Forest~\cite{ishwaran2008} grows $B$ survival trees, each on a bootstrap sample of the training patients. At each node it tries a random subset of features and thresholds and picks the split that maximizes the log-rank statistic, which measures how different the survival of the two child nodes is:
 \begin{equation}
 L = \frac{\sum_{k} \big(d_{k,1} - Y_{k,1}\, d_k / Y_k\big)}{\sqrt{\sum_{k} \frac{Y_{k,1}}{Y_k}\big(1 - \frac{Y_{k,1}}{Y_k}\big)\frac{Y_k - d_k}{Y_k - 1}\, d_k}},
 \end{equation}
-where, at each distinct death time $t_k$ in the node, $d_k$ and $Y_k$ are the numbers of deaths and patients at risk, and $d_{k,1}$ and $Y_{k,1}$ are those counts in the left child. Each leaf stores the Nelson--Aalen~\cite{nelson1972,aalen1978} cumulative hazard of its training patients, $\hat H_b(t \mid x) = \sum_{t_k \le t} d_k^{\text{leaf}} / Y_k^{\text{leaf}}$, for the leaf that patient $x$ falls into in tree $b$. The forest averages the trees, and the risk score is the ensemble mortality, the cumulative hazard summed over all distinct death times:
+where, at each distinct death time $t_k$ in the node, $d_k$ and $Y_k$ are the numbers of deaths and patients at risk, and $d_{k,1}$ and $Y_{k,1}$ are those counts in the left child. Each leaf stores the Nelson--Aalen cumulative hazard of its training patients, $\hat H_b(t \mid x) = \sum_{t_k \le t} d_k^{\text{leaf}} / Y_k^{\text{leaf}}$, for the leaf that patient $x$ falls into in tree $b$. The forest averages the trees, and the risk score is the ensemble mortality, the cumulative hazard summed over all distinct death times:
 \begin{equation}
 \hat H(t \mid x) = \frac{1}{B}\sum_{b=1}^{B} \hat H_b(t \mid x), \qquad \hat r(x) = \sum_{k} \hat H(t_k \mid x).
 \end{equation}
@@ -140,22 +140,22 @@ With the \texttt{survival:cox} objective it minimizes the negative partial log-l
 whose optimal leaf values are $w_j^* = -\sum_{i \in j} G_i \big/ \big(\sum_{i \in j} H_i + \lambda\big)$ for the patients in leaf $j$. The raw output $f(x)$ is therefore a log hazard ratio, as in the Cox model, but it can be non-linear and capture interactions up to the tree depth. Censoring is encoded by giving censored patients a negative survival time. We grid-searched 162 combinations of tree depth $\{2,3,4\}$, learning rate $\{0.03, 0.05, 0.1\}$, number of rounds $\{50, 100, 200\}$, row subsampling $\{0.8, 1.0\}$, and L2 penalty $\lambda \in \{1, 5, 10\}$, scored by CV Harrell's C-index. The best model uses 50 trees of depth 4, learning rate 0.05, subsampling 0.8, and $\lambda = 1$ (CV C-index 0.773).
 
 \subsection{FT-Transformer with a Cox loss}
-Our neural model is an FT-Transformer~\cite{gorishniy2021}, a transformer encoder~\cite{vaswani2017} adapted to tabular data. Every feature becomes a $d$-dimensional token. Standardized age $x_{\text{age}}$ is scaled into a learned vector, and each categorical feature $c$ looks up a learned embedding (with a reserved row for missing or unseen categories):
+Our neural model is an FT-Transformer, a transformer encoder~\cite{vaswani2017} adapted to tabular data. Every feature becomes a $d$-dimensional token. Standardized age $x_{\text{age}}$ is scaled into a learned vector, and each categorical feature $c$ looks up a learned embedding (with a reserved row for missing or unseen categories):
 \begin{equation}
 e_{\text{age}} = x_{\text{age}}\, w_{\text{age}} + b_{\text{age}}, \qquad e_c = E_c[x_c].
 \end{equation}
-A learned \texttt{[CLS]} token is prepended, giving the sequence $Z^{(0)} = [z_{\text{cls}}, e_{\text{age}}, e_{\text{type}}, e_{\text{gender}}, e_{\text{stage}}]$. Each encoder layer (pre-norm~\cite{xiong2020}) applies multi-head self-attention and a feed-forward network with residual connections,
+A learned \texttt{[CLS]} token is prepended, giving the sequence $Z^{(0)} = [z_{\text{cls}}, e_{\text{age}}, e_{\text{type}}, e_{\text{gender}}, e_{\text{stage}}]$. Each encoder layer (pre-norm) applies multi-head self-attention and a feed-forward network with residual connections,
 \begin{equation}
 \begin{gathered}
 Z' = Z + \mathrm{MHSA}(\mathrm{LN}(Z)), \qquad Z^{+} = Z' + \mathrm{FFN}(\mathrm{LN}(Z')),\\
 \mathrm{Attn}(Q,K,V) = \mathrm{softmax}\big(QK^\top/\sqrt{d_h}\big)\,V,
 \end{gathered}
 \end{equation}
-where LN is layer normalization~\cite{ba2016} and MHSA is multi-head self-attention~\cite{vaswani2017}, so every feature token can attend to every other and the model can learn interactions. The log-risk score is read from the final \texttt{[CLS]} token: $f_\theta(x) = w^\top \mathrm{ReLU}(\mathrm{LN}(z_{\text{cls}}^{(L)})) + b$. As in DeepSurv~\cite{katzman2018}, the network is trained on the Cox partial likelihood of Equation~\ref{eq:partial}, averaged over deaths,
+where LN is layer normalization and MHSA is multi-head self-attention~\cite{vaswani2017}, so every feature token can attend to every other and the model can learn interactions. The log-risk score is read from the final \texttt{[CLS]} token: $f_\theta(x) = w^\top \mathrm{ReLU}(\mathrm{LN}(z_{\text{cls}}^{(L)})) + b$. As in DeepSurv, the network is trained on the Cox partial likelihood of Equation~\ref{eq:partial}, averaged over deaths,
 \begin{equation}
 \mathcal{L}(\theta) = -\frac{1}{\sum_i E_i}\, \ell(f_\theta),
 \end{equation}
-with full-batch AdamW~\cite{loshchilov2019} (weight decay $10^{-4}$), because the loss needs every patient's risk set at once.
+with full-batch AdamW (weight decay $10^{-4}$), because the loss needs every patient's risk set at once.
 
 We searched 16 configurations: token dimension $\{16, 32\}$, number of layers $\{1, 2\}$, dropout $\{0.1, 0.3\}$, and learning rate $\{10^{-3}, 3\cdot10^{-3}\}$. Within each CV fold, training stopped early on the best validation C-index (patience 30 epochs). The best configuration (16-dimensional tokens, 1 layer, 4 attention heads, dropout 0.1, learning rate $10^{-3}$) had a CV C-index of 0.789. It was refit on the full training set for 78 epochs, the average best epoch across folds.
 
@@ -170,7 +170,7 @@ C_U = \frac{\sum_{i,j} E_i\, \hat G(T_i)^{-2}\, \mathbf{1}[T_i<T_j,\, T_i<\tau]\
 \end{equation}
 where $\hat G(t)$ is the Kaplan--Meier~\cite{kaplan1958} estimate of the censoring distribution (the probability of not yet being censored at time $t$), estimated on the training set. This makes it less sensitive to censoring; we use $\tau = 1825$ days (5 years). Each C-index gets a 95\% percentile confidence interval from 1000 bootstrap resamples of the test set~\cite{efron1993}.
 
-\textbf{Paired comparison against Cox.} Overlapping confidence intervals do not show that two models perform the same~\cite{schenker2001}, and because all models are scored on the same patients their C-indexes are correlated. We therefore bootstrap the difference directly. On each of the 1000 resamples (the same seed and resamples as the individual intervals), we score all four models and compute $\Delta = C_{\text{Cox}} - C_{\text{model}}$. We report the percentile 95\% CI of $\Delta$ and a two-sided bootstrap~\cite{efron1993} $p$-value, $p = 2\min\{P(\Delta^* \le 0), P(\Delta^* \ge 0)\}$, with a Holm correction~\cite{holm1979} across the three comparisons for each metric. A model is significantly different from Cox only if the CI for $\Delta$ excludes 0.
+\textbf{Paired comparison against Cox.} Overlapping confidence intervals do not show that two models perform the same, and because all models are scored on the same patients their C-indexes are correlated. We therefore bootstrap the difference directly. On each of the 1000 resamples (the same seed and resamples as the individual intervals), we score all four models and compute $\Delta = C_{\text{Cox}} - C_{\text{model}}$. We report the percentile 95\% CI of $\Delta$ and a two-sided bootstrap~\cite{efron1993} $p$-value, $p = 2\min\{P(\Delta^* \le 0), P(\Delta^* \ge 0)\}$, with a Holm correction~\cite{holm1979} across the three comparisons for each metric. A model is significantly different from Cox only if the CI for $\Delta$ excludes 0.
 
 \textbf{Calibration.} The C-index only measures ranking, so we also check whether predicted survival probabilities are accurate. The RSF gives a survival function directly. The other three models output a log-risk score $f(x)$, so we turn it into a survival probability with the Breslow baseline hazard~\cite{breslow1972}, estimated on the training set:
 \begin{equation}
@@ -196,11 +196,11 @@ We also report the Brier score~\cite{graf1999} at $\tau$, the mean squared diffe
 \end{equation}
 The first term penalizes predicting survival for patients who died before $\tau$, and the second penalizes predicting death for patients still alive at $\tau$.
 
-\textbf{Interpretability.} We compute exact SHAP values~\cite{lundberg2017}: each patient's predicted log risk is split into one additive contribution per feature, its Shapley value~\cite{shapley1953}. For a patient $x$, feature set $F$ with $p = |F|$ features, and model $f$, the Shapley value of feature $j$ is its average marginal contribution over all subsets of the other features,
+\textbf{Interpretability.} We compute exact SHAP values~\cite{lundberg2017}: each patient's predicted log risk is split into one additive contribution per feature, its Shapley value. For a patient $x$, feature set $F$ with $p = |F|$ features, and model $f$, the Shapley value of feature $j$ is its average marginal contribution over all subsets of the other features,
 \begin{equation}
 \phi_j(x) = \sum_{S \subseteq F \setminus \{j\}} \frac{|S|!\,(p-|S|-1)!}{p!}\,\big[v_x(S \cup \{j\}) - v_x(S)\big],
 \end{equation}
-where $v_x(S)$ is the model's expected output when only the features in $S$ are known. We use interventional SHAP~\cite{janzing2020}, which fills in the unknown features from a background set $\mathcal{B}$ of 100 random training patients:
+where $v_x(S)$ is the model's expected output when only the features in $S$ are known. We use interventional SHAP, which fills in the unknown features from a background set $\mathcal{B}$ of 100 random training patients:
 \begin{equation}
 v_x(S) = \frac{1}{|\mathcal{B}|}\sum_{b \in \mathcal{B}} f\big(x_S,\, x^{(b)}_{F \setminus S}\big).
 \end{equation}
@@ -394,14 +394,8 @@ All code, the cleaned data pipeline, saved models, and result tables are availab
 %------------------------------------------------------------
 \begin{thebibliography}{99}
 
-\bibitem{aalen1978}
-O. Aalen. 1978. Nonparametric inference for a family of counting processes. \emph{The Annals of Statistics} 6, 4 (1978), 701--726.
-
 \bibitem{aas2021}
 K. Aas, M. Jullum, and A. L{\o}land. 2021. Explaining individual predictions when features are dependent: More accurate approximations to Shapley values. \emph{Artificial Intelligence} 298 (2021), 103502. https://doi.org/10.1016/j.artint.2021.103502
-
-\bibitem{ba2016}
-J.~L. Ba, J.~R. Kiros, and G.~E. Hinton. 2016. Layer normalization. arXiv:1607.06450.
 
 \bibitem{breslow1972}
 N.~E. Breslow. 1972. Discussion of the paper by D.~R. Cox. \emph{Journal of the Royal Statistical Society: Series B (Methodological)} 34, 2 (1972), 216--217.
@@ -415,17 +409,11 @@ D.~R. Cox. 1972. Regression models and life-tables. \emph{Journal of the Royal S
 \bibitem{efron1993}
 B. Efron and R.~J. Tibshirani. 1993. \emph{An Introduction to the Bootstrap}. Chapman \& Hall, New York.
 
-\bibitem{gorishniy2021}
-Y. Gorishniy, I. Rubachev, V. Khrulkov, and A. Babenko. 2021. Revisiting deep learning models for tabular data. In \emph{Advances in Neural Information Processing Systems 34 (NeurIPS 2021)}. 18932--18943.
-
 \bibitem{graf1999}
 E. Graf, C. Schmoor, W. Sauerbrei, and M. Schumacher. 1999. Assessment and comparison of prognostic classification schemes for survival data. \emph{Statistics in Medicine} 18, 17--18 (1999), 2529--2545.
 
 \bibitem{harrell1982}
 F.~E. Harrell, R.~M. Califf, D.~B. Pryor, K.~L. Lee, and R.~A. Rosati. 1982. Evaluating the yield of medical tests. \emph{JAMA} 247, 18 (1982), 2543--2546.
-
-\bibitem{hastie2009}
-T. Hastie, R. Tibshirani, and J. Friedman. 2009. \emph{The Elements of Statistical Learning: Data Mining, Inference, and Prediction} (2nd ed.). Springer, New York.
 
 \bibitem{holm1979}
 S. Holm. 1979. A simple sequentially rejective multiple test procedure. \emph{Scandinavian Journal of Statistics} 6, 2 (1979), 65--70.
@@ -433,35 +421,14 @@ S. Holm. 1979. A simple sequentially rejective multiple test procedure. \emph{Sc
 \bibitem{ishwaran2008}
 H.~Ishwaran, U.~B. Kogalur, E.~H. Blackstone, and M.~S. Lauer. 2008. Random survival forests. \emph{The Annals of Applied Statistics} 2, 3 (2008), 841--860.
 
-\bibitem{janzing2020}
-D. Janzing, L. Minorics, and P. Bl{\"o}baum. 2020. Feature relevance quantification in explainable AI: A causal problem. In \emph{Proceedings of the 23rd International Conference on Artificial Intelligence and Statistics (AISTATS)}. PMLR 108, 2907--2916.
-
-\bibitem{kalbfleisch2002}
-J.~D. Kalbfleisch and R.~L. Prentice. 2002. \emph{The Statistical Analysis of Failure Time Data} (2nd ed.). Wiley, Hoboken, NJ.
-
 \bibitem{kaplan1958}
 E.~L. Kaplan and P. Meier. 1958. Nonparametric estimation from incomplete observations. \emph{Journal of the American Statistical Association} 53, 282 (1958), 457--481.
 
-\bibitem{katzman2018}
-J.~L. Katzman, U. Shaham, A. Cloninger, J. Bates, T. Jiang, and Y. Kluger. 2018. DeepSurv: Personalized treatment recommender system using a Cox proportional hazards deep neural network. \emph{BMC Medical Research Methodology} 18, 24 (2018).
-
 \bibitem{liu2018}
-J.~Liu, T.~Lichtenberg, K.~A. Hoadley, L.~M. Poisson, A.~J. Lazar, A.~D. Cherniack, A.~J. Kovatich, C.~C. Benz, D.~A. Levine, A.~V. Lee, B.~A. Ozenberger, I.~Shmulevich, and J.~N. Weinstein. 2018. An integrated TCGA clinical data resource to drive high-quality survival outcome analytics. \emph{Cell} 173, 2 (2018), 400--416.e11. https://doi.org/10.1016/j.cell.2018.02.052
-
-\bibitem{loshchilov2019}
-I. Loshchilov and F. Hutter. 2019. Decoupled weight decay regularization. In \emph{International Conference on Learning Representations (ICLR)}.
+J.~Liu, T.~Lichtenberg, K.~A. Hoadley, L.~M. Poisson, A.~J. Lazar, A.~D. Cherniack, A.~J. Kovatich, C.~C. Benz, D.~A. Levine, A.~V. Lee, L.~Omberg, D.~M. Wolf, C.~D. Shriver, V.~Thorsson, The Cancer Genome Atlas Research Network, and H.~Hu. 2018. An integrated TCGA pan-cancer clinical data resource to drive high-quality survival outcome analytics. \emph{Cell} 173, 2 (2018), 400--416.e11. https://doi.org/10.1016/j.cell.2018.02.052
 
 \bibitem{lundberg2017}
 S.~M. Lundberg and S.-I. Lee. 2017. A unified approach to interpreting model predictions. In \emph{Advances in Neural Information Processing Systems 30 (NeurIPS 2017)}. 4765--4774.
-
-\bibitem{mantel1966}
-N. Mantel. 1966. Evaluation of survival data and two new rank order statistics arising in its consideration. \emph{Cancer Chemotherapy Reports} 50, 3 (1966), 163--170.
-
-\bibitem{nelson1972}
-W. Nelson. 1972. Theory and applications of hazard plotting for censored failure data. \emph{Technometrics} 14, 4 (1972), 945--966.
-
-\bibitem{niculescu2005}
-A. Niculescu-Mizil and R. Caruana. 2005. Predicting good probabilities with supervised learning. In \emph{Proceedings of the 22nd International Conference on Machine Learning (ICML)}. 625--632.
 
 \bibitem{paszke2019}
 A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, A. Desmaison, A. K{\"o}pf, E. Yang, Z. DeVito, M. Raison, A. Tejani, S. Chilamkurthy, B. Steiner, L. Fang, J. Bai, and S. Chintala. 2019. PyTorch: An imperative style, high-performance deep learning library. In \emph{Advances in Neural Information Processing Systems 32 (NeurIPS 2019)}. 8024--8035.
@@ -472,15 +439,6 @@ F. Pedregosa, G. Varoquaux, A. Gramfort, V. Michel, B. Thirion, O. Grisel, M. Bl
 \bibitem{polsterl2020}
 S. P{\"o}lsterl. 2020. scikit-survival: A library for time-to-event analysis built on top of scikit-learn. \emph{Journal of Machine Learning Research} 21, 212 (2020), 1--6.
 
-\bibitem{rudin2019}
-C. Rudin. 2019. Stop explaining black box machine learning models for high stakes decisions and use interpretable models instead. \emph{Nature Machine Intelligence} 1, 5 (2019), 206--215.
-
-\bibitem{schenker2001}
-N. Schenker and J.~F. Gentleman. 2001. On judging the significance of differences by examining the overlap between confidence intervals. \emph{The American Statistician} 55, 3 (2001), 182--186.
-
-\bibitem{shapley1953}
-L.~S. Shapley. 1953. A value for $n$-person games. In \emph{Contributions to the Theory of Games, Volume II}, H.~W. Kuhn and A.~W. Tucker (Eds.). Annals of Mathematics Studies, Vol.~28. Princeton University Press, 307--317.
-
 \bibitem{simon2011}
 N. Simon, J. Friedman, T. Hastie, and R. Tibshirani. 2011. Regularization paths for Cox's proportional hazards model via coordinate descent. \emph{Journal of Statistical Software} 39, 5 (2011), 1--13.
 
@@ -489,9 +447,6 @@ H. Uno, T. Cai, M.~J. Pencina, R.~B. D'Agostino, and L.~J. Wei. 2011. On the C-s
 
 \bibitem{vaswani2017}
 A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A.~N. Gomez, {\L}. Kaiser, and I. Polosukhin. 2017. Attention is all you need. In \emph{Advances in Neural Information Processing Systems 30 (NeurIPS 2017)}. 5998--6008.
-
-\bibitem{xiong2020}
-R. Xiong, Y. Yang, D. He, K. Zheng, S. Xie, Y. Xing, H. Zhang, Y. Lan, L. Wang, and T.-Y. Liu. 2020. On layer normalization in the transformer architecture. In \emph{Proceedings of the 37th International Conference on Machine Learning (ICML)}. PMLR 119, 10524--10533.
 
 \bibitem{zou2005}
 H. Zou and T. Hastie. 2005. Regularization and variable selection via the elastic net. \emph{Journal of the Royal Statistical Society: Series B (Statistical Methodology)} 67, 2 (2005), 301--320.
