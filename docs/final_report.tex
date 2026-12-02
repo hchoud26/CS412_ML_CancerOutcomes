@@ -118,29 +118,41 @@ where $R(T_i) = \{j : T_j \ge T_i\}$ is the risk set, the patients still under o
 where $\alpha$ is the penalty strength and $\rho$ is the $l_1$-ratio. We search $\rho \in \{0.1, 0.5, 0.9\}$ crossed with a data-driven path of $\alpha$ values, scored by CV C-index. The best setting was $\rho = 0.9$ and $\alpha = 0.031$ (CV C-index 0.776).
 
 \subsection{Random Survival Forest}
-A Random Survival Forest~\cite{ishwaran2008} grows $B$ survival trees, each on a bootstrap sample of the training patients. At each node it tries a random subset of features and thresholds and picks the split that maximizes the log-rank statistic, which measures how different the survival of the two child nodes is:
+We fit a Random Survival Forest using scikit-survival's \texttt{Random\allowbreak Survival\allowbreak Forest} implementation~\cite{polsterl2020}, following the survival-forest methodology of Ishwaran et al.~\cite{ishwaran2008}. At each node, candidate splits are evaluated using scikit-survival's absolute standardized log-rank criterion. For a candidate split into left and right child nodes,
 \begin{equation}
-L = \frac{\sum_{k} \big(d_{k,1} - Y_{k,1}\, d_k / Y_k\big)}{\sqrt{\sum_{k} \frac{Y_{k,1}}{Y_k}\big(1 - \frac{Y_{k,1}}{Y_k}\big)\frac{Y_k - d_k}{Y_k - 1}\, d_k}},
+L = \left| \frac{\sum_k \big(d_{k,1} - Y_{k,1}\, d_k / Y_k\big)}{\sqrt{\sum_k \frac{Y_{k,1}}{Y_k}\big(1 - \frac{Y_{k,1}}{Y_k}\big)\frac{Y_k - d_k}{Y_k - 1}\, d_k}} \right|,
 \end{equation}
-where, at each distinct death time $t_k$ in the node, $d_k$ and $Y_k$ are the numbers of deaths and patients at risk, and $d_{k,1}$ and $Y_{k,1}$ are those counts in the left child. Each leaf stores the Nelson--Aalen cumulative hazard of its training patients, $\hat H_b(t \mid x) = \sum_{t_k \le t} d_k^{\text{leaf}} / Y_k^{\text{leaf}}$, for the leaf that patient $x$ falls into in tree $b$. The forest averages the trees, and the risk score is the ensemble mortality, the cumulative hazard summed over all distinct death times:
-\begin{equation}
-\hat H(t \mid x) = \frac{1}{B}\sum_{b=1}^{B} \hat H_b(t \mid x), \qquad \hat r(x) = \sum_{k} \hat H(t_k \mid x).
-\end{equation}
-Higher mortality means higher risk, and the survival function is $\hat S(t \mid x) = \exp(-\hat H(t \mid x))$. Categorical features are one-hot encoded without dropping a level, since trees do not need a reference category. We grid-searched 324 combinations of number of trees $\{100, 200, 300\}$, maximum depth $\{3, 5, 8, \text{none}\}$, minimum samples to split $\{10, 20, 40\}$, minimum samples per leaf $\{5, 10, 20\}$, and features per split $\{\sqrt{p}, 0.5p, p\}$. The best forest has 200 trees, depth 5, at least 20 samples to split and 5 per leaf, and considers all features at each split (CV C-index 0.781).
+where $d_k$ and $Y_k$ are the numbers of events and patients at risk at event time $t_k$, and $d_{k,1}$ and $Y_{k,1}$ are the corresponding counts in the left child~\cite{ishwaran2008}. The forest selects splits that maximize this measure of survival separation.
 
-\subsection{XGBoost with a Cox objective}
-XGBoost~\cite{chen2016} replaces the Cox model's linear risk with a sum of $M$ regression trees $g_m$, each scaled by the learning rate $\eta$:
+Each tree estimates a cumulative hazard function for the terminal node containing patient $x$. Averaging over all $B$ trees gives
 \begin{equation}
-f(x) = \sum_{m=1}^{M} \eta\, g_m(x).
+\hat H(t \mid x) = \frac{1}{B}\sum_{b=1}^{B} \hat H_b(t \mid x),
 \end{equation}
-With the \texttt{survival:cox} objective it minimizes the negative partial log-likelihood of Equation~\ref{eq:partial} plus a penalty on each tree, $-\ell(f) + \sum_m \Omega(g_m)$ with $\Omega(g) = \gamma T_g + \tfrac{\lambda}{2}\lVert w \rVert_2^2$, where $T_g$ is the number of leaves and $w$ the leaf values. Trees are added one at a time. At round $m$, with $G_i$ and $H_i$ the first and second derivatives of $-\ell$ with respect to patient $i$'s current prediction, the new tree minimizes the second-order approximation
+where $\hat H_b(t \mid x)$ is the cumulative hazard estimated by tree $b$~\cite{ishwaran2008}. The corresponding survival estimate, $\hat S(t \mid x) = \exp(-\hat H(t \mid x))$, is used directly for time-specific calibration (Section~\ref{sec:calibration}). We use the ensemble mortality
 \begin{equation}
-\sum_{i} \Big[G_i\, g(x_i) + \tfrac{1}{2} H_i\, g(x_i)^2\Big] + \Omega(g),
+\hat r(x) = \sum_{j=1}^{J} \hat H(t_j \mid x),
 \end{equation}
-whose optimal leaf values are $w_j^* = -\sum_{i \in j} G_i \big/ \big(\sum_{i \in j} H_i + \lambda\big)$ for the patients in leaf $j$. The raw output $f(x)$ is therefore a log hazard ratio, as in the Cox model, but it can be non-linear and capture interactions up to the tree depth. Censoring is encoded by giving censored patients a negative survival time. We grid-searched 162 combinations of tree depth $\{2,3,4\}$, learning rate $\{0.03, 0.05, 0.1\}$, number of rounds $\{50, 100, 200\}$, row subsampling $\{0.8, 1.0\}$, and L2 penalty $\lambda \in \{1, 5, 10\}$, scored by CV Harrell's C-index. The best model uses 50 trees of depth 4, learning rate 0.05, subsampling 0.8, and $\lambda = 1$ (CV C-index 0.773).
+where $t_1, \dots, t_J$ are the distinct event times; this ensemble-mortality definition follows Ishwaran et al.~\cite{ishwaran2008}. Higher ensemble mortality indicates higher predicted risk and ranks patients for discrimination evaluation via the concordance index.
+
+Categorical predictors were one-hot encoded. Hyperparameters were selected using five-fold cross-validation on the training data. The grid search covered the number of trees, maximum depth, minimum split and leaf sizes, and the number of features considered at each split. The selected model used 200 trees, maximum depth 5, minimum split size 20, minimum leaf size 5, and all features at each split.
+
+\subsection{XGBoost with a Cox Objective}
+We fit an XGBoost model using the \texttt{survival:cox} objective~\cite{chen2016}. The model adds regression trees sequentially to estimate a patient's log-risk:
+\begin{equation}
+f(x) = \sum_{m=1}^{M} \eta\, g_m(x),
+\end{equation}
+where $g_m$ is tree $m$, $M$ is the number of trees, and $\eta$ is the learning rate. The model minimizes the negative Cox partial log-likelihood (Equation~\ref{eq:partial}) together with a penalty on tree complexity:
+\begin{equation}
+\mathcal{L}(f) = -\ell(f) + \sum_{m=1}^{M} \Omega(g_m),
+\end{equation}
+where $\Omega(g_m)$ is the regularization penalty for tree $m$~\cite{cox1972,chen2016}. The log-risk $f(x)$ corresponds to a relative hazard of $\exp(f(x))$, so higher values indicate higher predicted risk.
+
+Unlike the Random Survival Forest, XGBoost does not directly produce time-specific survival estimates. For calibration, we convert its risk scores to survival probabilities using the baseline-hazard procedure described in Section~\ref{sec:calibration}.
+
+Categorical predictors were one-hot encoded. Hyperparameters were selected using five-fold cross-validation on the training data. The search covered tree depth, learning rate, number of trees, subsampling, and L2 regularization. The selected model used a maximum depth of 4, a learning rate of 0.05, 50 trees, a subsample ratio of 0.8, and an L2 regularization parameter $\lambda = 1.0$.
 
 \subsection{FT-Transformer with a Cox loss}
-Our neural model is an FT-Transformer, a transformer encoder~\cite{vaswani2017} adapted to tabular data. Every feature becomes a $d$-dimensional token. Standardized age $x_{\text{age}}$ is scaled into a learned vector, and each categorical feature $c$ looks up a learned embedding (with a reserved row for missing or unseen categories):
+Our neural model is an FT-Transformer~\cite{gorishniy2021}, a transformer encoder~\cite{vaswani2017} adapted to tabular data. Every feature becomes a $d$-dimensional token. Standardized age $x_{\text{age}}$ is scaled into a learned vector, and each categorical feature $c$ looks up a learned embedding (with a reserved row for missing or unseen categories):
 \begin{equation}
 e_{\text{age}} = x_{\text{age}}\, w_{\text{age}} + b_{\text{age}}, \qquad e_c = E_c[x_c].
 \end{equation}
@@ -151,13 +163,13 @@ Z' = Z + \mathrm{MHSA}(\mathrm{LN}(Z)), \qquad Z^{+} = Z' + \mathrm{FFN}(\mathrm
 \mathrm{Attn}(Q,K,V) = \mathrm{softmax}\big(QK^\top/\sqrt{d_h}\big)\,V,
 \end{gathered}
 \end{equation}
-where LN is layer normalization and MHSA is multi-head self-attention~\cite{vaswani2017}, so every feature token can attend to every other and the model can learn interactions. The log-risk score is read from the final \texttt{[CLS]} token: $f_\theta(x) = w^\top \mathrm{ReLU}(\mathrm{LN}(z_{\text{cls}}^{(L)})) + b$. As in DeepSurv, the network is trained on the Cox partial likelihood of Equation~\ref{eq:partial}, averaged over deaths,
+where LN is layer normalization and MHSA is multi-head self-attention~\cite{vaswani2017}, so every feature token can attend to every other and the model can learn interactions. The log-risk score is read from the final \texttt{[CLS]} token: $f_\theta(x) = w^\top \mathrm{ReLU}(\mathrm{LN}(z_{\text{cls}}^{(L)})) + b$. As in DeepSurv~\cite{katzman2018}, the network is trained on the Cox partial likelihood of Equation~\ref{eq:partial}, averaged over deaths,
 \begin{equation}
 \mathcal{L}(\theta) = -\frac{1}{\sum_i E_i}\, \ell(f_\theta),
 \end{equation}
-with full-batch AdamW (weight decay $10^{-4}$), because the loss needs every patient's risk set at once.
+with full-batch AdamW~\cite{loshchilov2019} (weight decay $10^{-4}$), because the loss needs every patient's risk set at once.
 
-We searched 16 configurations: token dimension $\{16, 32\}$, number of layers $\{1, 2\}$, dropout $\{0.1, 0.3\}$, and learning rate $\{10^{-3}, 3\cdot10^{-3}\}$. Within each CV fold, training stopped early on the best validation C-index (patience 30 epochs). The best configuration (16-dimensional tokens, 1 layer, 4 attention heads, dropout 0.1, learning rate $10^{-3}$) had a CV C-index of 0.789. It was refit on the full training set for 78 epochs, the average best epoch across folds.
+We searched 16 configurations: token dimension $\{16, 32\}$, number of layers $\{1, 2\}$, dropout $\{0.1, 0.3\}$, and learning rate $\{10^{-3}, 3\cdot10^{-3}\}$. Within each CV fold, training stopped early on the best validation C-index (patience 30 epochs). The best configuration (16-dimensional tokens, 1 layer, 4 attention heads, dropout 0.1, learning rate $10^{-3}$) had a CV C-index of 0.789. Because early stopping selected the epoch on the same validation folds used for scoring, this CV estimate is optimistic and not directly comparable to the other models' CV C-indexes. It was refit on the full training set for 78 epochs, the average best epoch across folds.
 
 \subsection{Evaluation}
 \textbf{Discrimination.} The concordance index is the probability that a model ranks two comparable patients in the right order. For risk scores $\hat r$, Harrell's C-index~\cite{harrell1982} is
@@ -170,31 +182,39 @@ C_U = \frac{\sum_{i,j} E_i\, \hat G(T_i)^{-2}\, \mathbf{1}[T_i<T_j,\, T_i<\tau]\
 \end{equation}
 where $\hat G(t)$ is the Kaplan--Meier~\cite{kaplan1958} estimate of the censoring distribution (the probability of not yet being censored at time $t$), estimated on the training set. This makes it less sensitive to censoring; we use $\tau = 1825$ days (5 years). Each C-index gets a 95\% percentile confidence interval from 1000 bootstrap resamples of the test set~\cite{efron1993}.
 
-\textbf{Paired comparison against Cox.} Overlapping confidence intervals do not show that two models perform the same, and because all models are scored on the same patients their C-indexes are correlated. We therefore bootstrap the difference directly. On each of the 1000 resamples (the same seed and resamples as the individual intervals), we score all four models and compute $\Delta = C_{\text{Cox}} - C_{\text{model}}$. We report the percentile 95\% CI of $\Delta$ and a two-sided bootstrap~\cite{efron1993} $p$-value, $p = 2\min\{P(\Delta^* \le 0), P(\Delta^* \ge 0)\}$, with a Holm correction~\cite{holm1979} across the three comparisons for each metric. A model is significantly different from Cox only if the CI for $\Delta$ excludes 0.
+\textbf{Paired comparison against Cox.} Overlapping confidence intervals do not show that two models perform the same, and because all models are scored on the same patients their C-indexes are correlated. We therefore bootstrap the difference directly. On each of the 1000 resamples (the same seed and resamples as the individual intervals), we score all four models and compute $\Delta = C_{\text{Cox}} - C_{\text{model}}$. We report the percentile 95\% CI of $\Delta$ and a two-sided bootstrap~\cite{efron1993} $p$-value, $p = 2\min\{P(\Delta^* \le 0), P(\Delta^* \ge 0)\}$, with a Holm correction~\cite{holm1979} across the three comparisons for each metric. A model is significantly different from Cox only if its Holm-adjusted $p$-value is below 0.05; we also report whether the unadjusted 95\% CI for $\Delta$ excludes 0.
 
-\textbf{Calibration.} The C-index only measures ranking, so we also check whether predicted survival probabilities are accurate. The RSF gives a survival function directly. The other three models output a log-risk score $f(x)$, so we turn it into a survival probability with the Breslow baseline hazard~\cite{breslow1972}, estimated on the training set:
+\textbf{Calibration.}\label{sec:calibration}
+The C-index measures ranking only, so we additionally assess whether predicted survival probabilities are accurate. For each model we use its own predicted survival probability; the risk scores are not rescaled. The Elastic-Net Cox model and the Random Survival Forest produce survival functions directly: the Cox model through its Breslow baseline hazard~\cite{breslow1972}, and the forest through its ensemble cumulative hazard. XGBoost and the transformer output only a log-risk score $f(x)$ (for XGBoost, the log of its predicted relative hazard), so we convert it with a Breslow estimate~\cite{breslow1972} of the baseline cumulative hazard on the training set:
 \begin{equation}
-\begin{gathered}
-\hat H_0(t) = \sum_{t_k \le t} \frac{d_k}{\sum_{j \in R(t_k)} e^{f(x_j)}},\\
-\hat S(t \mid x) = \exp\!\big(-\hat H_0(t)\big)^{e^{f(x)}}.
-\end{gathered}
+\hat H_0(t) = \sum_{t_k \le t} \frac{d_k}{\sum_{j \in R(t_k)} \exp(f(x_j))},
 \end{equation}
-For the Cox model this is its built-in survival function; for XGBoost we use the log of its predicted hazard ratio as $f$. We group test patients into quartiles $Q_1,\dots,Q_4$ of predicted 5-year survival and compare each quartile's mean prediction with its observed Kaplan--Meier~\cite{kaplan1958} survival,
+where $d_k$ is the number of observed deaths at time $t_k$, and $R(t_k)$ is the set of training patients still at risk at that time. The patient-specific survival probability is
 \begin{equation}
-\hat S_{\text{KM}}(t) = \prod_{t_k \le t} \Big(1 - \frac{d_k}{Y_k}\Big),
+\hat S(t \mid x) = \exp\!\big[-\hat H_0(t)\exp(f(x))\big].
 \end{equation}
-computed on that quartile's patients alone. The calibration error at $\tau = 5$ years is the mean absolute gap
+This is the same form the Cox model uses internally, with the linear predictor replaced by each model's own log-risk.
+
+We evaluate calibration at $\tau = 1825$ days (5 years). Test patients are grouped into $K = 4$ quartile bins $Q_1, \dots, Q_K$ according to their predicted 5-year survival probabilities. Within each bin, we compare the mean predicted survival with the observed Kaplan--Meier survival~\cite{kaplan1958}:
 \begin{equation}
-\text{CE} = \frac{1}{4}\sum_{q=1}^{4} \Big|\, \frac{1}{|Q_q|}\sum_{i \in Q_q} \hat S(\tau \mid x_i) - \hat S_{\text{KM},q}(\tau) \Big|.
+\hat S_{\mathrm{KM},q}(t) = \prod_{t_k \le t} \Big(1 - \frac{d_{q,k}}{Y_{q,k}}\Big),
 \end{equation}
-We also report the Brier score~\cite{graf1999} at $\tau$, the mean squared difference between predicted survival probability and actual survival status (lower is better). Patients censored before $\tau$ have an unknown status, so the score weights the others by the inverse probability of censoring:
+where $d_{q,k}$ and $Y_{q,k}$ are the numbers of deaths and patients at risk, respectively, at time $t_k$, computed only within bin $q$.
+
+For a concise summary of calibration, we calculate the mean absolute calibration error:
+\begin{equation}
+\mathrm{CE} = \frac{1}{K}\sum_{q=1}^{K} \Big|\, \frac{1}{|Q_q|}\sum_{i \in Q_q} \hat S(\tau \mid x_i) - \hat S_{\mathrm{KM},q}(\tau) \Big|.
+\end{equation}
+The first term is the mean model prediction within a bin, and the second is the Kaplan--Meier estimate within that same bin. CE measures group-level calibration disagreement rather than individual prediction error; lower values indicate closer agreement.
+
+We also report the inverse-probability-of-censoring-weighted Brier score at $\tau$, following Graf et al.~\cite{graf1999} and using scikit-survival's \texttt{brier\_score} implementation~\cite{polsterl2020}:
 \begin{equation}
 \begin{aligned}
 \mathrm{BS}(\tau) = \frac{1}{n}\sum_{i=1}^{n}\Bigg[\, &\frac{\hat S(\tau \mid x_i)^2\, \mathbf{1}[T_i \le \tau,\, E_i = 1]}{\hat G(T_i)} \\
 &+ \frac{\big(1-\hat S(\tau \mid x_i)\big)^2\, \mathbf{1}[T_i > \tau]}{\hat G(\tau)}\Bigg].
 \end{aligned}
 \end{equation}
-The first term penalizes predicting survival for patients who died before $\tau$, and the second penalizes predicting death for patients still alive at $\tau$.
+Here, $T_i$ is patient $i$'s observed time, $E_i$ is its event indicator, and $\hat G(t)$ is the Kaplan--Meier estimate, from the training set, of the probability of remaining uncensored past time $t$. The score is evaluated at exactly $\tau$ from each model's own predicted $\hat S(\tau \mid x_i)$. Lower Brier scores indicate more accurate survival probabilities.
 
 \textbf{Interpretability.} We compute exact SHAP values~\cite{lundberg2017}: each patient's predicted log risk is split into one additive contribution per feature, its Shapley value. For a patient $x$, feature set $F$ with $p = |F|$ features, and model $f$, the Shapley value of feature $j$ is its average marginal contribution over all subsets of the other features,
 \begin{equation}
@@ -210,7 +230,7 @@ The values are additive: $f(x) = \phi_0 + \sum_{j} \phi_j(x)$, where the base va
 \section{Results}
 
 \subsection{Discrimination}
-Table~\ref{tab:cindex} and Figure~\ref{fig:forest} show test-set discrimination. All four models perform almost identically. The Elastic-Net Cox model is highest on both metrics (Harrell's 0.855, Uno's 0.819), but the confidence intervals of all four models overlap almost completely, each about $\pm 0.05$ wide because the test set has only 47 deaths. Uno's C-index is about 0.04 lower than Harrell's for every model, as expected when heavy censoring is reweighted. Test C-indexes are 0.06--0.08 higher than the CV estimates for every model, which suggests the test split is an easier draw than average; because all models share that split, the comparison between them is still fair.
+Table~\ref{tab:cindex} and Figure~\ref{fig:forest} show test-set discrimination. All four models perform almost identically. The Elastic-Net Cox model is highest on both metrics (Harrell's 0.855, Uno's 0.819), but the confidence intervals of all four models overlap almost completely, about $\pm 0.05$ wide for Harrell's C and $\pm 0.07$ for Uno's C, because the test set has only 47 deaths. Uno's C-index is about 0.04 lower than Harrell's for every model, as expected when heavy censoring is reweighted. Test C-indexes are 0.06--0.08 higher than the CV estimates for every model, which suggests the test split is an easier draw than average; because all models share that split, the comparison between them is still fair.
 
 \begin{table}[h]
 \caption{Test-set discrimination (188 patients, 47 deaths) with 95\% bootstrap CIs, and 5-fold CV C-index on the training set.}
@@ -246,13 +266,13 @@ Table~\ref{tab:paired} and Figure~\ref{fig:diff} show the paired bootstrap of $\
 \toprule
 Metric & Model & $\Delta$ (95\% CI) & $p$ & $p_{\text{Holm}}$ \\
 \midrule
-Harrell's & RSF & $+0.006$ ($-0.013$, $+0.024$) & 0.53 & 1.00 \\
+Harrell's & RSF & $+0.006$ ($-0.013$, $+0.023$) & 0.53 & 1.00 \\
  & XGBoost & $+0.008$ ($-0.014$, $+0.028$) & 0.48 & 1.00 \\
  & Transformer & $+0.008$ ($-0.010$, $+0.028$) & 0.37 & 1.00 \\
 \midrule
-Uno's & RSF & $+0.011$ ($-0.011$, $+0.034$) & 0.38 & 0.77 \\
+Uno's & RSF & $+0.010$ ($-0.011$, $+0.034$) & 0.38 & 0.77 \\
  & XGBoost & $+0.011$ ($-0.015$, $+0.033$) & 0.39 & 0.77 \\
- & Transformer & $+0.016$ ($-0.010$, $+0.044$) & 0.25 & 0.76 \\
+ & Transformer & $+0.016$ ($-0.009$, $+0.044$) & 0.25 & 0.76 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -325,7 +345,7 @@ FT-Transformer & 0.749 & 0.060 & 0.151 \\
 \end{figure}
 
 \subsection{SHAP: what drives each model}
-Table~\ref{tab:shap} and Figure~\ref{fig:shapimp} show global feature importance as each feature's share of the model's total mean absolute SHAP value. All four models rank the features identically: AJCC stage carries 54--65\% of the importance, age 25--28\%, subtype 10--17\%, and gender at most 4\%.
+Table~\ref{tab:shap} and Figure~\ref{fig:shapimp} show global feature importance as each feature's share of the model's total mean absolute SHAP value. All four models rank the features identically: AJCC stage carries 54--65\% of the importance, age 25--28\%, subtype 10--16\%, and gender at most 4\%.
 
 \begin{table}[h]
 \caption{Share of each model's total mean $|$SHAP$|$ by feature (test set).}
@@ -337,7 +357,7 @@ Feature & Cox & RSF & XGBoost & Transformer \\
 \midrule
 AJCC stage & 65\% & 54\% & 54\% & 58\% \\
 Age at diagnosis & 25\% & 28\% & 28\% & 28\% \\
-Cancer subtype & 11\% & 15\% & 17\% & 10\% \\
+Cancer subtype & 11\% & 15\% & 16\% & 10\% \\
 Gender & 0\% & 3\% & 2\% & 4\% \\
 \bottomrule
 \end{tabular}
@@ -361,7 +381,7 @@ Figure~\ref{fig:shapeff} shows how each feature moves predicted risk. The models
 
 %------------------------------------------------------------
 \section{Discussion}
-\textbf{The Cox model holds its own.} On all three questions, the flexible models offer no measurable advantage. Their discrimination is statistically indistinguishable from Cox's, their calibration is similar, and SHAP shows they learned the same clinical pattern. The most likely reason is the feature set: with four clinical features, three of them categorical, there is little non-linear structure or interaction for trees or attention to exploit, and stage and age already explain most of the ranking. In this setting, the Cox model's interpretability (hazard ratios that clinicians can read directly) and stability make it the better practical choice.
+\textbf{The Cox model holds its own.} On all three questions, the flexible models offer no measurable advantage. Their discrimination is statistically indistinguishable from Cox's, their calibration is similar, and SHAP shows they learned the same clinical pattern. The most likely reason is the feature set: with four clinical features, three of them categorical, there is little non-linear structure or interaction for trees or attention to exploit, and stage and age already account for most of each model's SHAP attribution. In this setting, the Cox model's interpretability (hazard ratios that clinicians can read directly) and stability make it the better practical choice.
 
 \textbf{Ranking is not the same as calibrated probabilities.} All four models rank patients well (C-index about 0.85) but overestimate 5-year survival in the highest-risk group. A model's predicted survival rates should be checked, and possibly recalibrated, before being quoted to patients as absolute numbers.
 
@@ -374,6 +394,7 @@ Figure~\ref{fig:shapeff} shows how each feature moves predicted risk. The models
 \item \textbf{Single split.} All results come from one train/test split, and the test C-indexes are 0.06--0.08 above the CV estimates, so absolute values are likely optimistic. Repeated CV or several random splits would give more stable estimates.
 \item \textbf{Few features.} Only subtype, age, gender, and stage are used. Adding molecular, genomic, or treatment features is where flexible models are most likely to help.
 \item \textbf{Proportional hazards.} We did not formally test the proportional hazards assumption for the Cox model.
+\item \textbf{Outcome definition.} We model overall survival, which counts deaths from any cause; disease-specific survival would isolate cancer deaths but has fewer events.
 \item \textbf{Subgroups.} The KICH cohort (112 patients) and the Unknown stage group (33 patients) are small, so subtype-specific effects are uncertain, and we did not evaluate per-subtype performance.
 \item \textbf{SHAP assumptions.} Interventional SHAP treats features as independent when filling in absent features~\cite{aas2021}, although stage and subtype are correlated, and SHAP describes what each model learned rather than cause and effect.
 \item \textbf{Calibration detail.} Calibration was assessed only at 5 years with quartile bins of about 12 deaths each, without confidence intervals. Time-dependent AUC and calibration at 1 and 3 years would complete the picture.
@@ -409,6 +430,9 @@ D.~R. Cox. 1972. Regression models and life-tables. \emph{Journal of the Royal S
 \bibitem{efron1993}
 B. Efron and R.~J. Tibshirani. 1993. \emph{An Introduction to the Bootstrap}. Chapman \& Hall, New York.
 
+\bibitem{gorishniy2021}
+Y. Gorishniy, I. Rubachev, V. Khrulkov, and A. Babenko. 2021. Revisiting deep learning models for tabular data. In \emph{Advances in Neural Information Processing Systems 34 (NeurIPS 2021)}. 18932--18943.
+
 \bibitem{graf1999}
 E. Graf, C. Schmoor, W. Sauerbrei, and M. Schumacher. 1999. Assessment and comparison of prognostic classification schemes for survival data. \emph{Statistics in Medicine} 18, 17--18 (1999), 2529--2545.
 
@@ -424,8 +448,14 @@ H.~Ishwaran, U.~B. Kogalur, E.~H. Blackstone, and M.~S. Lauer. 2008. Random surv
 \bibitem{kaplan1958}
 E.~L. Kaplan and P. Meier. 1958. Nonparametric estimation from incomplete observations. \emph{Journal of the American Statistical Association} 53, 282 (1958), 457--481.
 
+\bibitem{katzman2018}
+J.~L. Katzman, U. Shaham, A. Cloninger, J. Bates, T. Jiang, and Y. Kluger. 2018. DeepSurv: personalized treatment recommender system using a Cox proportional hazards deep neural network. \emph{BMC Medical Research Methodology} 18, 1 (2018), 24. https://doi.org/10.1186/s12874-018-0482-1
+
 \bibitem{liu2018}
 J.~Liu, T.~Lichtenberg, K.~A. Hoadley, L.~M. Poisson, A.~J. Lazar, A.~D. Cherniack, A.~J. Kovatich, C.~C. Benz, D.~A. Levine, A.~V. Lee, L.~Omberg, D.~M. Wolf, C.~D. Shriver, V.~Thorsson, The Cancer Genome Atlas Research Network, and H.~Hu. 2018. An integrated TCGA pan-cancer clinical data resource to drive high-quality survival outcome analytics. \emph{Cell} 173, 2 (2018), 400--416.e11. https://doi.org/10.1016/j.cell.2018.02.052
+
+\bibitem{loshchilov2019}
+I. Loshchilov and F. Hutter. 2019. Decoupled weight decay regularization. In \emph{International Conference on Learning Representations (ICLR 2019)}.
 
 \bibitem{lundberg2017}
 S.~M. Lundberg and S.-I. Lee. 2017. A unified approach to interpreting model predictions. In \emph{Advances in Neural Information Processing Systems 30 (NeurIPS 2017)}. 4765--4774.
