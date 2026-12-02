@@ -6,7 +6,17 @@
 \usepackage{booktabs}
 \usepackage{graphicx}
 \usepackage{xurl}
+\usepackage{placeins}
 \setlength{\parskip}{3pt plus 1pt}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.85}
+\renewcommand{\dbltopfraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.85}
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{2}
+\setcounter{totalnumber}{5}
 
 \newcommand{\repourl}{https://github.com/hchoud26/CS412_ML_CancerOutcomes}
 
@@ -344,6 +354,20 @@ FT-Transformer & 0.749 & 0.060 & 0.151 \\
 \label{fig:calib}
 \end{figure}
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth,alt={Grouped bar chart of mean absolute SHAP value per feature for the four models}]{figures/shap_importance.png}
+\caption{Mean $|$SHAP value$|$ per feature on the log-risk scale. Every model ranks stage first and age second.}
+\label{fig:shapimp}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth,alt={Four panels showing mean SHAP value per stage, subtype, age band and gender for each of the four models}]{figures/shap_effects.png}
+\caption{Mean SHAP value (log risk) for each stage, subtype, age band, and gender, by model. Values above 0 raise predicted risk above the average patient's. Each panel has its own y-axis; gender effects are all below 0.08.}
+\label{fig:shapeff}
+\end{figure*}
+
 \subsection{SHAP: what drives each model}
 Table~\ref{tab:shap} and Figure~\ref{fig:shapimp} show global feature importance as each feature's share of the model's total mean absolute SHAP value. All four models rank the features identically: AJCC stage carries 54--65\% of the importance, age 25--28\%, subtype 10--16\%, and gender at most 4\%.
 
@@ -363,21 +387,7 @@ Gender & 0\% & 3\% & 2\% & 4\% \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[h]
-\centering
-\includegraphics[width=\columnwidth,alt={Grouped bar chart of mean absolute SHAP value per feature for the four models}]{figures/shap_importance.png}
-\caption{Mean $|$SHAP value$|$ per feature on the log-risk scale. Every model ranks stage first and age second.}
-\label{fig:shapimp}
-\end{figure}
-
 Figure~\ref{fig:shapeff} shows how each feature moves predicted risk. The models agree on direction everywhere. Stage IV has the largest effect in every model (mean SHAP $+1.23$ to $+1.67$ log risk), Stage III raises risk, and Stage I--II lower it. Risk rises steadily with age, and patients 70 and older are clearly above average risk. Among subtypes, KIRC raises risk and KICH lowers it. The differences are in resolution rather than direction: the elastic-net penalty gives Stage II and Unknown the same effect as Stage I, makes KICH and KIRP identical, and drops gender, so its SHAP values are coarser and smaller. The three flexible models keep these finer distinctions (for example, KICH lower than KIRP, and a small gender effect), but as the discrimination results show, these distinctions do not improve ranking. We see no sign of strong non-linear or interaction effects that the linear model misses: the age effect is roughly monotonic in every model, and the stage effects keep the same order.
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=0.9\textwidth,alt={Four panels showing mean SHAP value per stage, subtype, age band and gender for each of the four models}]{figures/shap_effects.png}
-\caption{Mean SHAP value (log risk) for each stage, subtype, age band, and gender, by model. Values above 0 raise predicted risk above the average patient's. Each panel has its own y-axis; gender effects are all below 0.08.}
-\label{fig:shapeff}
-\end{figure*}
 
 %------------------------------------------------------------
 \section{Discussion}
@@ -413,6 +423,7 @@ All code, the cleaned data pipeline, saved models, and result tables are availab
 \textbf{Haya Choudhary:} data ingestion and cleaning, stratified split, Random Survival Forest and XGBoost models, calibration analysis. \textbf{Ushnah Hussain:} intermediate and final reports, paired bootstrap significance test, SHAP analysis. \textbf{Yumna Hussain:} Elastic-Net Cox baseline, shared C-index evaluation module, FT-Transformer model.
 
 %------------------------------------------------------------
+\FloatBarrier
 \begin{thebibliography}{99}
 
 \bibitem{aas2021}
